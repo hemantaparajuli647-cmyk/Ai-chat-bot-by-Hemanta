@@ -7,6 +7,10 @@
 <meta name="description" content="Hemanta's Learning Hub — a personal AI learning workspace.">
 <title>Hemanta's Learning Hub</title>
 
+<!-- CDN dependencies only; no build step or framework. -->
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
@@ -112,6 +116,9 @@ body.dark .primary{color:#182016}
 .toast{position:fixed;bottom:calc(100px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
   background:var(--text);color:var(--bg);padding:10px 15px;border-radius:12px;font-size:12px;z-index:200;
   box-shadow:var(--shadow);max-width:90vw;text-align:center}
+.auth-screen{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:18px;background:var(--bg)}
+.auth-card{width:min(100%,430px);background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:25px;box-shadow:var(--shadow)}
+.auth-google{width:100%;border:1px solid var(--line);border-radius:12px;padding:11px;background:var(--panel2);font-size:13px;font-weight:600}
 .hidden{display:none!important}
 @media(max-width:760px){
   .sidebar{position:fixed;left:0;top:0;bottom:0;width:min(300px,86vw);min-height:100dvh;
@@ -125,57 +132,26 @@ body.dark .primary{color:#182016}
   .welcome{min-height:50vh}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
-
-
-/* Mobile smooth scrolling optimization */
-html, body {
-  height: 100%;
-  overflow: hidden;
-  overscroll-behavior: none;
-}
-
-#app {
-  height: 100vh;
-  height: 100dvh;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.main {
-  height: 100vh;
-  height: 100dvh;
-  min-height: 0;
-}
-
-.scroll-area {
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior-y: contain;
-  touch-action: pan-y;
-  scroll-behavior: smooth;
-  scrollbar-width: thin;
-  contain: layout style;
-}
-
-.sidebar {
-  height: 100vh;
-  height: 100dvh;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-}
-
-.composer-wrap {
-  flex-shrink: 0;
-}
-
-
-
 </style>
 </head>
 <body>
 <div id="loading">Preparing your learning space…</div>
+<div id="authGate" class="auth-screen hidden">
+  <section class="auth-card">
+    <div class="text-center mb-6">
+      <div class="welcome-mark mx-auto">✳</div>
+      <h1 class="text-2xl font-semibold tracking-tight">Hemanta's Learning Hub</h1>
+      <p class="text-xs subtle mt-2">Sign in to keep your conversations private to your account.</p>
+    </div>
+    <button id="googleSignIn" class="auth-google">Continue with Google</button>
+    <div class="flex items-center gap-3 my-5"><div class="h-px flex-1" style="background:var(--line)"></div><span class="text-xs subtle">or use email</span><div class="h-px flex-1" style="background:var(--line)"></div></div>
+    <label class="block text-xs font-semibold">Email<input id="authEmail" class="field" type="email" autocomplete="email" placeholder="you@example.com"></label>
+    <label class="block text-xs font-semibold mt-3">Password<input id="authPassword" class="field" type="password" autocomplete="current-password" placeholder="At least 6 characters"></label>
+    <div class="grid grid-cols-2 gap-2 mt-4"><button id="emailSignIn" class="primary">Sign in</button><button id="emailSignUp" class="auth-google">Create account</button></div>
+    <p id="authError" class="text-xs mt-3" style="color:#d66"></p>
+    <p class="text-[10px] subtle mt-4 text-center">Your chat history is stored in your signed-in Firebase account.</p>
+  </section>
+</div>
 <div id="overlay"></div>
 
 <div id="app">
@@ -207,7 +183,10 @@ html, body {
       <button class="sidebar-action" id="openPrompt"><span>✎</span> Custom instructions</button>
       <button class="sidebar-action" id="toggleTheme"><span id="themeIcon">☾</span><span id="themeText">Dark appearance</span></button>
       <button class="sidebar-action" id="exportAll"><span>⇩</span> Export conversations</button>
-      <div class="px-3 pt-2 text-[10px] subtle">Personal workspace · Local chat storage</div>
+      <div class="border-t mt-2 pt-2" style="border-color:var(--line)"></div>
+      <div class="px-3 py-1 text-[10px] subtle truncate" id="accountEmail">Signed in</div>
+      <button class="sidebar-action" id="signOutBtn"><span>↪</span> Sign out</button>
+      <div class="px-3 pt-2 text-[10px] subtle">Private account · Cloud chat history</div>
     </div>
   </aside>
 
@@ -246,6 +225,7 @@ html, body {
   </main>
 </div>
 
+<!-- SETTINGS -->
 <div class="modal-backdrop" id="settingsModal">
   <section class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <div class="flex items-center justify-between mb-5">
@@ -264,7 +244,7 @@ html, body {
       Save API key in this browser (not recommended on shared devices).
     </label>
     <div class="rounded-xl p-3 mt-4 text-[11px] subtle" style="background:var(--panel2)">
-      This is a browser-only app. Your API key is sent to OpenRouter when you chat. Anyone with access to this browser profile may be able to inspect locally stored data. A backend proxy is needed for safer public deployment.
+      Your API key is stored in this browser under your signed-in account and is sent directly to OpenRouter when you chat. Do not use a shared/public device. For a public app with one centrally managed key, add a secure backend proxy; never put that shared key in this page.
     </div>
     <div class="flex justify-end gap-2 mt-5">
       <button class="round-btn !w-auto px-4" data-close="settingsModal">Cancel</button>
@@ -273,6 +253,7 @@ html, body {
   </section>
 </div>
 
+<!-- CUSTOM INSTRUCTIONS -->
 <div class="modal-backdrop" id="promptModal">
   <section class="modal" role="dialog" aria-modal="true" aria-labelledby="promptTitle">
     <div class="flex items-center justify-between mb-4">
@@ -292,7 +273,21 @@ html, body {
 (() => {
 "use strict";
 
-
+const firebaseConfig = {
+  apiKey: "AIzaSyAvXpfyDAWWmxNcsZcrigLPKrPTQ6yS5lE",
+  authDomain: "hemant-s-learning-hub.firebaseapp.com",
+  projectId: "hemant-s-learning-hub",
+  storageBucket: "hemant-s-learning-hub.firebasestorage.app",
+  messagingSenderId: "140001201558",
+  appId: "1:140001201558:web:bea9b4aa6161ceb9a5e1b7",
+  measurementId: "G-CZNZYPVQVS"
+};
+if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+let signedInUser = null;
+let cloudReady = false;
+let cloudSaveTimer = null;
 const $ = id => document.getElementById(id);
 const STORE = {
   chats: "hemanta_hub_chats_v1",
@@ -309,12 +304,16 @@ let busy = false;
 let controller = null;
 let toastTimer = null;
 
+function scopedStorageKey(key) {
+  const privateKeys = [STORE.chats, STORE.key, STORE.model, STORE.system, STORE.remember];
+  return signedInUser && privateKeys.includes(key) ? key + "_" + signedInUser.uid : key;
+}
 function storageGet(key, fallback="") {
-  try { const v = localStorage.getItem(key); return v === null ? fallback : v; }
+  try { const v = localStorage.getItem(scopedStorageKey(key)); return v === null ? fallback : v; }
   catch (e) { console.warn("Storage read failed", e); return fallback; }
 }
 function storageSet(key, value) {
-  try { localStorage.setItem(key, value); return true; }
+  try { localStorage.setItem(scopedStorageKey(key), value); return true; }
   catch (e) { notify("Browser storage is full or unavailable. Export your chats and free some space."); return false; }
 }
 function makeId() { return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
@@ -328,7 +327,46 @@ function notify(message) {
   toastTimer = setTimeout(() => node.remove(), 2600);
 }
 function persistChats() {
-  return storageSet(STORE.chats, JSON.stringify(chats));
+  const saved = storageSet(STORE.chats, JSON.stringify(chats));
+  if (saved && signedInUser && cloudReady) scheduleCloudSave();
+  return saved;
+}
+function scheduleCloudSave() {
+  clearTimeout(cloudSaveTimer);
+  cloudSaveTimer = setTimeout(async () => {
+    if (!signedInUser || !cloudReady) return;
+    try {
+      const batch = db.batch();
+      const collection = db.collection("users").doc(signedInUser.uid).collection("chats");
+      const existing = await collection.get();
+      const keep = new Set(chats.map(c => c.id));
+      existing.forEach(doc => { if (!keep.has(doc.id)) batch.delete(doc.ref); });
+      chats.forEach(chat => batch.set(collection.doc(chat.id), {
+        title: chat.title, updatedAt: chat.updatedAt, messages: chat.messages,
+        ownerUid: signedInUser.uid
+      }));
+      await batch.commit();
+    } catch (error) {
+      console.error("Cloud chat save failed", error);
+      notify("Cloud save failed. Check Firestore security rules and connection.");
+    }
+  }, 500);
+}
+async function loadCloudChats(user) {
+  cloudReady = false;
+  const snap = await db.collection("users").doc(user.uid).collection("chats").orderBy("updatedAt", "desc").get();
+  const remote = snap.docs.map(doc => {
+    const data = doc.data();
+    return {id:doc.id,title:safeText(data.title || "New conversation").slice(0,100),updatedAt:Number(data.updatedAt)||Date.now(),
+      messages:Array.isArray(data.messages)?data.messages.filter(m=>m&&["user","assistant"].includes(m.role)&&typeof m.content==="string").map(m=>({role:m.role,content:m.content})):[]};
+  });
+  chats = remote;
+  if (!chats.length) chats = [{id:makeId(),title:"New conversation",updatedAt:Date.now(),messages:[]}];
+  chats.sort((a,b)=>b.updatedAt-a.updatedAt);
+  activeId=chats[0].id;
+  storageSet(STORE.chats,JSON.stringify(chats));
+  cloudReady = true;
+  if (!remote.length) scheduleCloudSave();
 }
 function loadChats() {
   try {
@@ -488,7 +526,9 @@ function buildMessages(chat) {
   const messages=[];
   const sys=storageGet(STORE.system).trim();
   if(sys) messages.push({role:"system",content:sys});
+  // Keep the full conversation in local history; send a recent context window to avoid oversized requests.
   const history = chat.messages.slice();
+  // The final empty assistant placeholder is only for live rendering, not API context.
   if (history.length && history[history.length - 1].role === "assistant" &&
       !history[history.length - 1].content) history.pop();
   history.slice(-40).forEach(m=>messages.push({role:m.role,content:m.content}));
@@ -544,8 +584,9 @@ async function requestAI(chat, assistantMessage) {
     const delta=choice?.delta;
     const text=delta?.content;
     if(typeof text==="string" && text) { accumulated+=text; paint(); }
+    // Some providers return a refusal or text in a nonstandard field.
     if(!text && typeof delta?.reasoning==="string" && !accumulated) {
-      // Do not expose private reasoning traces.
+      // Do not expose private reasoning traces; wait for user-facing content.
     }
     if(choice?.finish_reason) finished=true;
   }
@@ -562,25 +603,6 @@ async function requestAI(chat, assistantMessage) {
   assistantMessage.content=accumulated;
   if(bubble) { bubble.innerHTML=markdownHTML(accumulated); addCodeButtons(bubble); }
 }
-
-
-let paintScheduled = false;
-
-function paint() {
-  assistantMessage.content = accumulated;
-
-  if (!bubble || paintScheduled) return;
-
-  paintScheduled = true;
-
-  requestAnimationFrame(() => {
-    bubble.innerHTML = markdownHTML(accumulated);
-    addCodeButtons(bubble);
-    paintScheduled = false;
-    scrollBottom();
-  });
-}
-
 async function sendMessage(raw=null) {
   if(busy) return;
   const input=$("prompt");
@@ -622,6 +644,7 @@ async function regenerate(index) {
   finally { controller=null; setBusy(false); c.updatedAt=Date.now(); persistChats(); renderConversation(); }
 }
 
+// Lightweight slash commands. They execute locally and do not call the model.
 async function handleCommand(text) {
   if(!text.startsWith("/")) return false;
   const [command,...rest]=text.slice(1).split(" ");
@@ -680,6 +703,7 @@ function importBackup(file) {
   reader.readAsText(file);
 }
 
+// Modals and settings
 function openModal(id){$(id)?.classList.add("open");}
 function closeModal(id){$(id)?.classList.remove("open");}
 document.querySelectorAll("[data-close]").forEach(b=>b.addEventListener("click",()=>closeModal(b.dataset.close)));
@@ -723,6 +747,7 @@ $("toggleTheme").addEventListener("click",()=>{
   storageSet(STORE.theme,document.body.classList.contains("dark")?"light":"dark");applyTheme();
 });
 
+// Sidebar and composer controls
 function openSidebar(){$("sidebar").classList.add("open");$("overlay").classList.add("open");}
 function closeSidebar(){$("sidebar").classList.remove("open");$("overlay").classList.remove("open");}
 $("menuBtn").addEventListener("click",openSidebar);
@@ -737,6 +762,7 @@ $("prompt").addEventListener("keydown",e=>{
 });
 $("exportAll").addEventListener("click",exportAll);
 
+// Voice input is optional and depends on browser support.
 $("voiceBtn").addEventListener("click",()=>{
   const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SpeechRecognition){notify("Voice input is not supported in this browser.");return;}
@@ -754,6 +780,7 @@ $("voiceBtn").addEventListener("click",()=>{
   recognition.start();notify("Listening…");
 });
 
+// Import backup through keyboard shortcut Ctrl/Cmd+Shift+I.
 document.addEventListener("keydown",e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();newChat();}
   if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==="i"){
@@ -763,24 +790,50 @@ document.addEventListener("keydown",e=>{
   if(e.key==="Escape"){closeSidebar();document.querySelectorAll(".modal-backdrop.open").forEach(m=>m.classList.remove("open"));}
 });
 
-function init(){
-  try{
-    chats=loadChats();
-    if(!chats.length) chats=[{id:makeId(),title:"New conversation",updatedAt:Date.now(),messages:[]}];
-    chats.sort((a,b)=>b.updatedAt-a.updatedAt);
-    activeId=chats[0].id;
+// Authentication: both Google and email/password accounts are supported.
+function showAuth(errorText="") {
+  cloudReady=false;
+  $("authError").textContent=errorText;
+  $("authGate").classList.remove("hidden");
+  $("loading").classList.add("hidden");
+}
+function friendlyAuthError(error) {
+  const code=error?.code||"";
+  const messages={"auth/invalid-email":"Enter a valid email address.","auth/user-not-found":"No account found. Create an account first.","auth/wrong-password":"Incorrect password.","auth/invalid-credential":"Email or password is incorrect.","auth/email-already-in-use":"This email already has an account. Sign in instead.","auth/weak-password":"Use a password with at least 6 characters.","auth/popup-closed-by-user":"Google sign-in was cancelled.","auth/unauthorized-domain":"Add this website domain in Firebase Authentication → Settings → Authorized domains."};
+  return messages[code] || error?.message || "Sign-in failed. Please try again.";
+}
+$("googleSignIn").addEventListener("click",async()=>{
+  try { const provider=new firebase.auth.GoogleAuthProvider(); await auth.signInWithRedirect(provider); }
+  catch(e){ $("authError").textContent=friendlyAuthError(e); }
+});
+$("emailSignIn").addEventListener("click",async()=>{
+  const email=$("authEmail").value.trim(), password=$("authPassword").value;
+  try { await auth.signInWithEmailAndPassword(email,password); }
+  catch(e){ $("authError").textContent=friendlyAuthError(e); }
+});
+$("emailSignUp").addEventListener("click",async()=>{
+  const email=$("authEmail").value.trim(), password=$("authPassword").value;
+  try { await auth.createUserWithEmailAndPassword(email,password); }
+  catch(e){ $("authError").textContent=friendlyAuthError(e); }
+});
+$("signOutBtn").addEventListener("click",async()=>{ if(busy){notify("Stop the current response before signing out.");return;} await auth.signOut(); });
+auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(console.error);
+auth.onAuthStateChanged(async user=>{
+  signedInUser=user;
+  if(!user){ chats=[];activeId=null;showAuth();return; }
+  $("loading").classList.remove("hidden");
+  $("authGate").classList.add("hidden");
+  $("accountEmail").textContent=user.displayName ? user.displayName+" · "+user.email : user.email;
+  try {
+    await loadCloudChats(user);
     applyTheme();updateModelLabel();renderAll();
     $("loading").classList.add("hidden");
-  }catch(error){
-    console.error("Initialization failed",error);
-    $("loading").textContent="Could not load the app. Refresh the page or clear corrupted site data.";
+  } catch(error) {
+    console.error("Could not load cloud chats",error);
+    showAuth("Could not load your cloud history. Check Firestore rules, then refresh. "+(error.message||""));
   }
-}
-init();
+});
 })();
 </script>
 </body>
 </html>
-
-
-
